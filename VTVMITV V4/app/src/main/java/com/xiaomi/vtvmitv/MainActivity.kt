@@ -39,8 +39,10 @@ class MainActivity : ComponentActivity() {
         const val TAG = "MainActivity"
         const val PREFS_NAME = "vtvmitv_playlist_pref"
         const val KEY_CACHED_M3U = "cached_m3u_content"
-        const val ACTION_STOP_PLAYER = "com.xiaomi.vtvmitv.ACTION_STOP_PLAYER"
-        const val ACTION_VOICE_SWITCH = "com.xiaomi.vtvmitv.ACTION_VOICE_SWITCH"
+
+        // ĐỒNG BỘ ACTION THEO APPLICATION ID CÀI TRÊN TIVI
+        const val ACTION_STOP_PLAYER = "com.voicevtv.mitv.ACTION_STOP_PLAYER"
+        const val ACTION_VOICE_SWITCH = "com.voicevtv.mitv.ACTION_VOICE_SWITCH"
 
         const val DEFAULT_M3U_URL = "https://raw.githubusercontent.com/khanhitpro/storetv/refs/heads/main/tv.m3u"
 
@@ -65,11 +67,9 @@ https://vtv8.mediacdn.vn/vtv8hi/playlist.m3u8
 #EXTINF:-1,VTV9
 https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
 """
-        // Đánh dấu chính xác trạng thái hiển thị của app trên màn hình
         @Volatile
         var isForeground = false
 
-        // Instance phục vụ gọi chuyển kênh trực tiếp từ Voice
         var activeInstance: MainActivity? = null
 
         fun switchChannelFromVoice(targetIndex: Int): Boolean {
@@ -87,7 +87,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
     private var channelsState = mutableStateOf<List<Channel>>(emptyList())
     private var isLoadingState = mutableStateOf(true)
 
-    // Nhận lệnh chuyển kênh khi đang xem trực tiếp
     private val voiceCommandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_VOICE_SWITCH) {
@@ -154,7 +153,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
         syncPlaylistBackground()
     }
 
-    // Chuyển kênh đồng bộ cho cả Compose UI và ExoPlayer Controller
     fun performDirectSwitch(targetIndex: Int) {
         val channels = channelsState.value
         if (channels.isNotEmpty() && targetIndex in channels.indices) {
@@ -284,11 +282,9 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
         }
     }
 
-    // Tận dụng module VoiceMatcher và YouTubeLauncher đã tách riêng
     private fun applyPendingChannel(channels: List<Channel>) {
         if (channels.isEmpty()) return
 
-        // 1. Nếu có sẵn Index từ deep-link
         val targetIdx = pendingTargetIndex
         if (targetIdx != null) {
             if (targetIdx in channels.indices) {
@@ -303,7 +299,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
         val trimmed = rawTarget.trim()
         val lower = trimmed.lowercase()
 
-        // 2. Bóc tách số kênh qua VoiceMatcher
         val extractedNumber = VoiceMatcher.extractChannelNumber(trimmed)
         if (extractedNumber != null) {
             val calcIndex = extractedNumber - 1
@@ -314,7 +309,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             }
         }
 
-        // 3. Kiểm tra từ khóa YouTube
         val isExplicitYouTube = lower.contains("youtube") ||
                 lower.contains("du tu") ||
                 lower.contains("dù tu") ||
@@ -326,7 +320,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             return
         }
 
-        // 4. So khớp tên kênh qua VoiceMatcher
         val matchedIndex = VoiceMatcher.matchChannelName(trimmed, channels)
         if (matchedIndex != -1) {
             performDirectSwitch(matchedIndex)
@@ -334,7 +327,6 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             return
         }
 
-        // 5. Nếu không khớp kênh nào -> Mở YouTube
         YouTubeLauncher.open(this, trimmed)
         pendingTargetChannelName = null
     }

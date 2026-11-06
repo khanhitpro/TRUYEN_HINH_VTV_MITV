@@ -4,15 +4,17 @@ plugins {
 }
 
 android {
+    // KHỚP VỚI CÂY THƯ MỤC CODE (com.xiaomi.vtvmitv) ĐỂ HẾT SẠCH LỖI CLASS R
     namespace = "com.xiaomi.vtvmitv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.xiaomi.vtvmitv"
+        // PACKAGE ĐỘC LẬP CÀI LÊN TIVI ĐỂ KHÔNG BỊ MIUI QUÉT GỠ APP
+        applicationId = "com.voicevtv.mitv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "6.26.10"
+        versionCode = 1
+        versionName = "1.26.10"
     }
 
     buildTypes {

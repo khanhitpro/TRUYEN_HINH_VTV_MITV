@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.xiaomi.vtvmitv">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Quyền kết nối mạng xem luồng trực tiếp & tải dữ liệu M3U -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -16,11 +15,18 @@
     <!-- Quyền thu âm trực tiếp từ Remote/Micro TV khi bấm phím Voice -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Khai báo truy vấn các ứng dụng YouTube / SmartTube trên Android TV (Bắt buộc từ Android 11+) -->
+    <!-- Khai báo truy vấn ứng dụng & Engine Giọng Nói (Bắt buộc từ Android 10/11+) -->
     <queries>
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.teamsmart.videomanager.tv" />
         <package android:name="com.liskovsoft.videomanager" />
+        <package android:name="com.google.android.katniss" />
+
+        <!-- BẮT BUỘC ĐỂ NHẬN DIỆN ENGINE NHẬN DẠNG GIỌNG NÓI GOOGLE TRÊN ANDROID 10+ -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
@@ -64,7 +70,7 @@
             android:hardwareAccelerated="true"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.xiaomi.vtvmitv"
+            android:taskAffinity="com.voicevtv.mitv"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
 
@@ -75,7 +81,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Nhận lệnh Deep Link mở thẳng kênh (Hỗ trợ cả vtvmitv://play và vtvmitv://*) -->
+            <!-- Nhận lệnh Deep Link mở thẳng kênh (vtvmitv://play?index=...) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -105,29 +111,31 @@
                 android:resource="@xml/searchable" />
         </activity>
 
-        <!-- THANH LẮNG NGHE GIỌNG NÓI NỔI -->
-        <!-- Đổi launchMode sang singleTop để cùng taskAffinity với MainActivity, cho phép startActivity lôi MainActivity lên ngay lập tức -->
+        <!-- THANH LẮNG NGHE GIỌNG NÓI NỔI ĐỘC LẬP TÁCH BIỆT KHỎI MULTITASK/RECENTS -->
         <activity
             android:name=".VoiceDialogActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity="com.xiaomi.vtvmitv"
-            android:excludeFromRecents="true">
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.voicevtv.mitv.voice"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:finishOnTaskLaunch="true">
             <!-- Đón phím Voice / Assist trên Remote TV -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <action android:name="android.intent.action.VOICE_ASSIST" />
-                <action android:name="com.xiaomi.vtvmitv.ACTION_LISTEN_VOICE" />
+                <action android:name="com.voicevtv.mitv.ACTION_LISTEN_VOICE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
-        <!-- Dịch vụ Voice Assistant độc lập để TV đăng ký làm Trợ lý mặc định -->
+        <!-- Dịch vụ Voice Assistant độc lập - Giữ chạy ngầm không bị tắt khi xóa Task -->
         <service
             android:name=".TvVoiceInteractionService"
             android:label="Trợ Lý VTV MITV"
             android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:stopWithTask="false"
             android:exported="true">
             <meta-data
                 android:name="android.voice_interaction"
@@ -140,19 +148,20 @@
         <service
             android:name=".TvVoiceInteractionSessionService"
             android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:stopWithTask="false"
             android:exported="true" />
 
         <!-- Provider cung cấp kết quả gợi ý tìm kiếm giọng nói chuẩn Leanback -->
         <provider
             android:name=".VoiceSuggestionProvider"
-            android:authorities="com.xiaomi.vtvmitv.suggest"
+            android:authorities="com.voicevtv.mitv.suggest"
             android:exported="true"
             android:grantUriPermissions="true" />
 
         <!-- FileProvider cấp quyền cài đặt file APK kho ứng dụng TV -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="com.xiaomi.vtvmitv.fileprovider"
+            android:authorities="com.voicevtv.mitv.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

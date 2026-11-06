@@ -1,12 +1,16 @@
 # --- Giữ lại Data Model để Gson không bị lỗi parse JSON cache ---
--keepclassmembers class com.xiaomi.vtvmitv.Channel { *; }
--keep class com.xiaomi.vtvmitv.Channel { *; }
+-keepclassmembers class com.voicevtv.mitv.Channel { *; }
+-keep class com.voicevtv.mitv.Channel { *; }
+-keep class com.voicevtv.mitv.M3UModel { *; }
 
 # --- Cấu hình cho Gson ---
 -keepattributes Signature
 -keepattributes *Annotation*
 -keep class sun.misc.Unsafe { *; }
 -keep class com.google.gson.** { *; }
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
 
 # --- Cấu hình cho ExoPlayer / Media3 ---
 -keep class androidx.media3.** { *; }
@@ -30,8 +34,12 @@
 }
 
 # --- Cầu nối Launcher TV & Watch Next ---
--keep class com.xiaomi.vtvmitv.LauncherChannelBridge { *; }
+-keep class com.voicevtv.mitv.LauncherChannelBridge { *; }
 -keep class androidx.tvprovider.media.tv.** { *; }
 
 # --- Giữ lại Voice Suggestion Provider ---
--keep class com.xiaomi.vtvmitv.VoiceSuggestionProvider { *; }
+-keep class com.voicevtv.mitv.VoiceSuggestionProvider { *; }
+
+# --- Giữ lại LocalAdbManager & Controller để tránh bị Obfuscate đổi tên ---
+-keep class com.voicevtv.mitv.LocalAdbManager { *; }
+-keep class com.voicevtv.mitv.IPTVPlayerController { *; }

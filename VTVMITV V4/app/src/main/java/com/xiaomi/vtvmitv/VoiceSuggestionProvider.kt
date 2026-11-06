@@ -3,12 +3,40 @@ package com.xiaomi.vtvmitv
 import android.app.SearchManager
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.BaseColumns
 
 class VoiceSuggestionProvider : ContentProvider() {
+
+    private companion object {
+        const val PREFS_NAME = "vtvmitv_playlist_pref"
+        const val KEY_CACHED_M3U = "cached_m3u_content"
+
+        const val DEFAULT_M3U_BACKUP = """
+#EXTM3U
+#EXTINF:-1,VTV1
+https://vtv1.mediacdn.vn/vtv1hi/playlist.m3u8
+#EXTINF:-1,VTV2
+https://vtv2.mediacdn.vn/vtv2hi/playlist.m3u8
+#EXTINF:-1,VTV3
+https://vtv3.mediacdn.vn/vtv3hi/playlist.m3u8
+#EXTINF:-1,VTV4
+https://vtv4.mediacdn.vn/vtv4hi/playlist.m3u8
+#EXTINF:-1,VTV5
+https://vtv5.mediacdn.vn/vtv5hi/playlist.m3u8
+#EXTINF:-1,VTV6
+https://vtv6.mediacdn.vn/vtv6hi/playlist.m3u8
+#EXTINF:-1,VTV7
+https://vtv7.mediacdn.vn/vtv7hi/playlist.m3u8
+#EXTINF:-1,VTV8
+https://vtv8.mediacdn.vn/vtv8hi/playlist.m3u8
+#EXTINF:-1,VTV9
+https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
+"""
+    }
 
     override fun onCreate(): Boolean = true
 
@@ -19,26 +47,27 @@ class VoiceSuggestionProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor {
+        val matrixCursor = MatrixCursor(
+            arrayOf(
+                BaseColumns._ID,
+                SearchManager.SUGGEST_COLUMN_TEXT_1,
+                SearchManager.SUGGEST_COLUMN_TEXT_2,
+                SearchManager.SUGGEST_COLUMN_ICON_1,
+                SearchManager.SUGGEST_COLUMN_INTENT_DATA_ID
+            )
+        )
+
+        val context = context ?: return matrixCursor
+
+        // Đọc danh sách kênh an toàn từ SharedPreferences cache
+        val channels = loadChannelsFromCache(context)
+        if (channels.isEmpty()) return matrixCursor
+
         val query = if (uri.pathSegments.isNotEmpty() && uri.lastPathSegment != SearchManager.SUGGEST_URI_PATH_QUERY) {
             uri.lastPathSegment?.trim()?.lowercase() ?: ""
         } else {
             selectionArgs?.firstOrNull()?.trim()?.lowercase() ?: ""
         }
-
-        val columns = arrayOf(
-            BaseColumns._ID,
-            SearchManager.SUGGEST_COLUMN_TEXT_1,
-            SearchManager.SUGGEST_COLUMN_TEXT_2,
-            SearchManager.SUGGEST_COLUMN_ICON_1,
-            SearchManager.SUGGEST_COLUMN_INTENT_DATA_ID
-        )
-
-        val matrixCursor = MatrixCursor(columns)
-        val context = context ?: return matrixCursor
-
-        // Đọc danh sách kênh trực tiếp từ ChannelCacheManager gốc
-        val channels = ChannelCacheManager.loadCache(context)
-        if (channels.isEmpty()) return matrixCursor
 
         val filtered = if (query.isEmpty() || query == "vtv" || query == "truyen hinh") {
             channels
@@ -51,7 +80,10 @@ class VoiceSuggestionProvider : ContentProvider() {
         }
 
         filtered.forEachIndexed { index, channel ->
-            val logoResId = LauncherChannelBridge.getLocalLogoResId(context, channel.name)
+            val logoResId = try {
+                LauncherChannelBridge.getLocalLogoResId(context, channel.name)
+            } catch (_: Throwable) { 0 }
+
             val iconUri = if (logoResId != 0) {
                 "android.resource://${context.packageName}/$logoResId"
             } else {
@@ -70,6 +102,16 @@ class VoiceSuggestionProvider : ContentProvider() {
         }
 
         return matrixCursor
+    }
+
+    private fun loadChannelsFromCache(context: Context): List<Channel> {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val m3uContent = prefs.getString(KEY_CACHED_M3U, null) ?: DEFAULT_M3U_BACKUP
+            M3UParser.parse(m3uContent)
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     override fun getType(uri: Uri): String {
