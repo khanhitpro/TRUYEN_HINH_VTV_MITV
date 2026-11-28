@@ -10,14 +10,19 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +36,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.charset.StandardCharsets
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -40,11 +46,11 @@ class MainActivity : ComponentActivity() {
         const val PREFS_NAME = "vtvmitv_playlist_pref"
         const val KEY_CACHED_M3U = "cached_m3u_content"
 
-        // ĐỒNG BỘ ACTION THEO APPLICATION ID CÀI TRÊN TIVI
         const val ACTION_STOP_PLAYER = "com.voicevtv.mitv.ACTION_STOP_PLAYER"
         const val ACTION_VOICE_SWITCH = "com.voicevtv.mitv.ACTION_VOICE_SWITCH"
 
-        const val DEFAULT_M3U_URL = "https://raw.githubusercontent.com/khanhitpro/storetv/refs/heads/main/tv.m3u"
+        const val DEFAULT_M3U_URL =
+            "https://raw.githubusercontent.com/khanhitpro/storetv/refs/heads/main/tv.m3u"
 
         const val DEFAULT_M3U_BACKUP = """
 #EXTM3U
@@ -67,15 +73,19 @@ https://vtv8.mediacdn.vn/vtv8hi/playlist.m3u8
 #EXTINF:-1,VTV9
 https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
 """
+
         @Volatile
         var isForeground = false
 
+        @Volatile
         var activeInstance: MainActivity? = null
 
         fun switchChannelFromVoice(targetIndex: Int): Boolean {
             val activity = activeInstance ?: return false
             activity.runOnUiThread {
-                activity.performDirectSwitch(targetIndex)
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.performDirectSwitch(targetIndex)
+                }
             }
             return true
         }
@@ -84,14 +94,17 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
     private var pendingTargetIndex: Int? = null
     private var pendingTargetChannelName: String? = null
     private var currentActiveIndex by mutableIntStateOf(0)
+    private var isGridOverlayVisible by mutableStateOf(false)
+    private var isPermissionPanelVisible by mutableStateOf(false)
     private var channelsState = mutableStateOf<List<Channel>>(emptyList())
     private var isLoadingState = mutableStateOf(true)
+    private var isReceiversRegistered = false
 
     private val voiceCommandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_VOICE_SWITCH) {
                 val index = intent.getIntExtra("target_index", -1)
-                if (index != -1) {
+                if (index >= 0) {
                     performDirectSwitch(index)
                 }
             }
@@ -100,9 +113,11 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
 
     private val stopPlayerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            IPTVPlayerController.stopAndRelease()
-            channelsState.value = emptyList()
-            moveTaskToBack(true)
+            if (intent?.action == ACTION_STOP_PLAYER) {
+                IPTVPlayerController.stopAndRelease()
+                channelsState.value = emptyList()
+                moveTaskToBack(true)
+            }
         }
     }
 
@@ -110,6 +125,7 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
         super.onCreate(savedInstanceState)
         activeInstance = this
 
+        setupBackHandler()
         handleIncomingIntent(intent)
         val initialChannels = loadInitialPlaylist()
 
@@ -122,6 +138,8 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             val channels by channelsState
             val isLoading by isLoadingState
             val activeIdx = currentActiveIndex
+            val showOverlay = isGridOverlayVisible
+            val showPermissionPanel = isPermissionPanelVisible
 
             Box(
                 modifier = Modifier
@@ -129,28 +147,130 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                if (isLoading && channels.isEmpty()) {
-                    CircularProgressIndicator(color = Color(0xFF00E676))
-                } else if (channels.isNotEmpty()) {
-                    key(activeIdx) {
+                when {
+                    isLoading && channels.isEmpty() -> {
+                        CircularProgressIndicator(color = Color(0xFF00E676))
+                    }
+                    channels.isNotEmpty() -> {
                         IPTVAppScreen(
                             channels = channels,
                             initialIndex = activeIdx,
                             onChannelChanged = { channel, index ->
                                 currentActiveIndex = index
                                 try {
-                                    LauncherChannelBridge.updateWatchNextAsync(this@MainActivity, channel, index)
+                                    LauncherChannelBridge.updateWatchNextAsync(
+                                        this@MainActivity,
+                                        channel,
+                                        index
+                                    )
                                 } catch (e: Throwable) {
                                     Log.w(TAG, "WatchNext error: ${e.message}")
                                 }
                             }
                         )
+
+                        if (showOverlay) {
+                            ChannelGridGuideOverlay(
+                                channels = channels,
+                                currentIndex = activeIdx,
+                                showPermissionPanel = showPermissionPanel,
+                                onOpenPermissionPanel = { isPermissionPanelVisible = true },
+                                onClosePermissionPanel = { isPermissionPanelVisible = false },
+                                onSelectChannel = { selectedIdx ->
+                                    isPermissionPanelVisible = false
+                                    isGridOverlayVisible = false
+                                    performDirectSwitch(selectedIdx)
+                                },
+                                onDismiss = {
+                                    isPermissionPanelVisible = false
+                                    isGridOverlayVisible = false
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
         syncPlaylistBackground()
+    }
+
+    private fun setupBackHandler() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    isPermissionPanelVisible -> isPermissionPanelVisible = false
+                    isGridOverlayVisible -> isGridOverlayVisible = false
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val channels = channelsState.value
+        if (channels.isEmpty()) return super.onKeyDown(keyCode, event)
+
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (!isGridOverlayVisible) {
+                    isGridOverlayVisible = true
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (isGridOverlayVisible && !isPermissionPanelVisible) {
+                    isPermissionPanelVisible = true
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (!isGridOverlayVisible) {
+                    val prev = if (currentActiveIndex - 1 < 0) channels.lastIndex else currentActiveIndex - 1
+                    performDirectSwitch(prev)
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (!isGridOverlayVisible) {
+                    val next = (currentActiveIndex + 1) % channels.size
+                    performDirectSwitch(next)
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+
+            KeyEvent.KEYCODE_BACK -> {
+                when {
+                    isPermissionPanelVisible -> {
+                        isPermissionPanelVisible = false
+                        true
+                    }
+                    isGridOverlayVisible -> {
+                        isGridOverlayVisible = false
+                        true
+                    }
+                    else -> super.onKeyDown(keyCode, event)
+                }
+            }
+
+            else -> super.onKeyDown(keyCode, event)
+        }
     }
 
     fun performDirectSwitch(targetIndex: Int) {
@@ -160,7 +280,9 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             IPTVPlayerController.switchChannelDirectly(targetIndex)
             try {
                 LauncherChannelBridge.updateWatchNextAsync(this, channels[targetIndex], targetIndex)
-            } catch (_: Throwable) {}
+            } catch (e: Throwable) {
+                Log.w(TAG, "WatchNext switch error: ${e.message}")
+            }
         }
     }
 
@@ -173,10 +295,12 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             if (quickChannels.isNotEmpty()) {
                 channelsState.value = quickChannels
                 isLoadingState.value = false
-                applyPendingChannel(quickChannels)
+                applyPendingChannel(quickChannels, clearWhenMatched = false)
             }
             quickChannels
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to load initial playlist: ${e.message}")
+            isLoadingState.value = false
             emptyList()
         }
     }
@@ -184,15 +308,33 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
     override fun onStart() {
         super.onStart()
         activeInstance = this
+        registerAppReceivers()
+    }
+
+    private fun registerAppReceivers() {
+        if (isReceiversRegistered) return
         val stopFilter = IntentFilter(ACTION_STOP_PLAYER)
         val voiceFilter = IntentFilter(ACTION_VOICE_SWITCH)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stopPlayerReceiver, stopFilter, Context.RECEIVER_NOT_EXPORTED)
-            registerReceiver(voiceCommandReceiver, voiceFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(stopPlayerReceiver, stopFilter, Context.RECEIVER_EXPORTED)
+            registerReceiver(voiceCommandReceiver, voiceFilter, Context.RECEIVER_EXPORTED)
         } else {
             registerReceiver(stopPlayerReceiver, stopFilter)
             registerReceiver(voiceCommandReceiver, voiceFilter)
+        }
+        isReceiversRegistered = true
+    }
+
+    private fun unregisterAppReceivers() {
+        if (!isReceiversRegistered) return
+        try {
+            unregisterReceiver(stopPlayerReceiver)
+            unregisterReceiver(voiceCommandReceiver)
+        } catch (e: Throwable) {
+            Log.w(TAG, "Unregister receiver warning: ${e.message}")
+        } finally {
+            isReceiversRegistered = false
         }
     }
 
@@ -223,8 +365,9 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
 
         lifecycleScope.launch(Dispatchers.Main) {
             delay(120)
-            if (channels.isNotEmpty()) {
-                applyPendingChannel(channels)
+            val currentChannels = channelsState.value.ifEmpty { channels }
+            if (currentChannels.isNotEmpty()) {
+                applyPendingChannel(currentChannels, clearWhenMatched = true)
             }
         }
     }
@@ -255,7 +398,8 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             if (!url.isNullOrBlank()) {
                 val matched = channelsState.value.indexOfFirst { it.streamUrls.contains(url) }
                 if (matched != -1) {
-                    currentActiveIndex = matched
+                    pendingTargetIndex = matched
+                    pendingTargetChannelName = null
                     return
                 }
             }
@@ -282,16 +426,18 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
         }
     }
 
-    private fun applyPendingChannel(channels: List<Channel>) {
+    private fun applyPendingChannel(channels: List<Channel>, clearWhenMatched: Boolean = true) {
         if (channels.isEmpty()) return
 
         val targetIdx = pendingTargetIndex
         if (targetIdx != null) {
             if (targetIdx in channels.indices) {
                 performDirectSwitch(targetIdx)
+                if (clearWhenMatched) {
+                    pendingTargetIndex = null
+                    pendingTargetChannelName = null
+                }
             }
-            pendingTargetIndex = null
-            pendingTargetChannelName = null
             return
         }
 
@@ -304,7 +450,7 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
             val calcIndex = extractedNumber - 1
             if (calcIndex in channels.indices) {
                 performDirectSwitch(calcIndex)
-                pendingTargetChannelName = null
+                if (clearWhenMatched) pendingTargetChannelName = null
                 return
             }
         }
@@ -316,19 +462,19 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
 
         if (isExplicitYouTube) {
             YouTubeLauncher.open(this, trimmed)
-            pendingTargetChannelName = null
+            if (clearWhenMatched) pendingTargetChannelName = null
             return
         }
 
         val matchedIndex = VoiceMatcher.matchChannelName(trimmed, channels)
         if (matchedIndex != -1) {
             performDirectSwitch(matchedIndex)
-            pendingTargetChannelName = null
+            if (clearWhenMatched) pendingTargetChannelName = null
             return
         }
 
         YouTubeLauncher.open(this, trimmed)
-        pendingTargetChannelName = null
+        if (clearWhenMatched) pendingTargetChannelName = null
     }
 
     private fun syncPlaylistBackground() {
@@ -340,6 +486,7 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
                 val newChannels = try {
                     M3UParser.parse(networkM3u)
                 } catch (e: Throwable) {
+                    Log.w(TAG, "Failed to parse network M3U: ${e.message}")
                     emptyList()
                 }
 
@@ -347,73 +494,86 @@ https://vtv9.mediacdn.vn/vtv9hi/playlist.m3u8
                     prefs.edit().putString(KEY_CACHED_M3U, networkM3u).apply()
 
                     withContext(Dispatchers.Main) {
-                        if (channelsState.value.isEmpty() || channelsState.value.size != newChannels.size) {
+                        val sizeChanged = channelsState.value.size != newChannels.size
+                        if (channelsState.value.isEmpty() || sizeChanged) {
                             channelsState.value = newChannels
                             isLoadingState.value = false
-                            applyPendingChannel(newChannels)
+                            applyPendingChannel(newChannels, clearWhenMatched = true)
                         }
                     }
 
                     try {
                         LauncherChannelBridge.syncChannelsAsync(this@MainActivity, newChannels)
-                    } catch (_: Throwable) {}
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Launcher sync error: ${e.message}")
+                    }
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    if (channelsState.value.isEmpty()) {
+                        isLoadingState.value = false
+                    }
                 }
             }
         }
     }
 
     private fun fetchM3uFromNetwork(urlString: String): String? {
+        var connection: HttpURLConnection? = null
         return try {
             val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android TV; SMART-TV; Linux) AppleWebKit/537.36")
-            connection.instanceFollowRedirects = true
-            connection.connect()
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Android TV; SMART-TV; Linux) AppleWebKit/537.36"
+                )
+                instanceFollowRedirects = true
+                connect()
+            }
 
             if (connection.responseCode in 200..299) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val sb = StringBuilder()
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    sb.append(line).append("\n")
+                BufferedReader(
+                    InputStreamReader(connection.inputStream, StandardCharsets.UTF_8)
+                ).use { reader ->
+                    val sb = StringBuilder()
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        sb.append(line).append('\n')
+                    }
+                    sb.toString()
                 }
-                reader.close()
-                sb.toString()
-            } else null
-        } catch (_: Throwable) {
+            } else {
+                Log.w(TAG, "HTTP status ${connection.responseCode} when fetching M3U")
+                null
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Network M3U error: ${e.message}")
             null
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        super.onBackPressed()
-        finish()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        isForeground = false
-        if (activeInstance == this) {
-            activeInstance = null
+        } finally {
+            connection?.disconnect()
         }
     }
 
     override fun onStop() {
         super.onStop()
-        try {
-            unregisterReceiver(stopPlayerReceiver)
-            unregisterReceiver(voiceCommandReceiver)
-        } catch (_: Throwable) {}
+        unregisterAppReceivers()
         if (isFinishing) {
             isForeground = false
             if (activeInstance == this) {
                 activeInstance = null
             }
-            finishAndRemoveTask()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        unregisterAppReceivers()
+        isForeground = false
+        if (activeInstance == this) {
+            activeInstance = null
         }
     }
 }
